@@ -35,6 +35,7 @@ use larp_formats::bcpack::{self, Tables};
 use larp_gpu::mips::Destination;
 
 mod inflate_cache;
+mod read_ahead;
 mod stats;
 mod store;
 
@@ -1553,10 +1554,17 @@ fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     // Only the actual archive read is serialized in HDD mode. Memory sources,
     // cache hits, decompression and GPU copies retain the existing concurrency.
     if hdd_read_mode() {
-        static DISK: Mutex<()> = Mutex::new(());
+        static DISK: OnceLock<Mutex<read_ahead::Reader>> = OnceLock::new();
         let result = {
-            let _gate = DISK.lock().unwrap_or_else(|e| e.into_inner());
-            read_exact_at(&entry.file, out, request.offset)
+            let mut reader = DISK.get_or_init(|| Mutex::new(read_ahead::Reader::default()))
+                .lock().unwrap_or_else(|e| e.into_inner());
+            let result = reader.read(entry.generation, entry.length, request.offset, out,
+                |bytes, offset| read_exact_at(&entry.file, bytes, offset));
+            let (requests, hits, prefetched) = reader.counters();
+            if requests != 0 && requests % 4096 == 0 {
+                tracing::info!(requests, hits, prefetched, "dstorage: HDD read-ahead counters");
+            }
+            result
         };
         return result.map_err(|(done, hr)| fail_with_read(request, hr, "reading the source", Some(done)));
     }
