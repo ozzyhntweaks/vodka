@@ -1524,6 +1524,18 @@ fn read_source(request: &Request) -> Result<Cow<'static, [u8]>, HRESULT> {
     Ok(Cow::Owned(read_file_bytes(request)?))
 }
 
+/// Opt-in for one mechanical game drive. SSDs retain the default path.
+fn hdd_read_mode() -> bool {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        let enabled = std::env::var("LARP_DSTORAGE_HDD").is_ok_and(|v| v.trim() == "1");
+        if enabled {
+            tracing::info!("dstorage: mechanical disk mode; archive reads serialized");
+        }
+        enabled
+    })
+}
+
 /// Fills `out` (the source size) from the request's file or memory.
 fn read_into(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     let _zone = larp_tracy::zone!("dstorage: read");
@@ -1538,6 +1550,16 @@ fn read_from(request: &Request, out: &mut [u8]) -> Result<(), HRESULT> {
     }
     // SAFETY: a file object we created; the title keeps it open.
     let entry = &unsafe { &*request.source.cast::<Instance<File>>() }.state;
+    // Only the actual archive read is serialized in HDD mode. Memory sources,
+    // cache hits, decompression and GPU copies retain the existing concurrency.
+    if hdd_read_mode() {
+        static DISK: Mutex<()> = Mutex::new(());
+        let result = {
+            let _gate = DISK.lock().unwrap_or_else(|e| e.into_inner());
+            read_exact_at(&entry.file, out, request.offset)
+        };
+        return result.map_err(|(done, hr)| fail_with_read(request, hr, "reading the source", Some(done)));
+    }
     let owned = entry.reader();
     let file = owned.as_ref().unwrap_or(&entry.file);
     let result = read_exact_at(file, out, request.offset);

@@ -1922,7 +1922,7 @@ fn select_device(usage: HostUse) -> windows::core::Result<SelectedDevice> {
 
     let mut last_error = None;
     let usable = adapters.into_iter().filter_map(|(adapter, desc)| {
-        match checked_device(&adapter, desc.VendorId, usage) {
+        match checked_device(&adapter, desc.VendorId, desc.DeviceId, usage) {
             Ok((device, integrated)) => Some(((device, adapter, desc), integrated)),
             Err(error) => {
                 tracing::warn!(vendor = desc.VendorId, device = desc.DeviceId, %error, "host device: skipping unsupported adapter");
@@ -1964,6 +1964,7 @@ fn hybrid_adapter_selection_prefers_discrete_and_preserves_dxgi_order() {
 fn checked_device(
     adapter: &IDXGIAdapter1,
     vendor: u32,
+    device_id: u32,
     usage: HostUse,
 ) -> windows::core::Result<(ID3D12Device, bool)> {
     if vendor == 0x10de {
@@ -1971,7 +1972,7 @@ fn checked_device(
         static PREPARE: std::sync::Once = std::sync::Once::new();
         PREPARE.call_once(|| {
             if usage == HostUse::Gameplay {
-                crate::streamline::load_mfg_unlocker();
+                crate::streamline::load_mfg_unlocker(device_id);
                 crate::streamline::load_dlss_int8();
             }
             #[cfg(feature = "aftermath")]
@@ -2029,7 +2030,7 @@ pub(crate) fn amd_test_device() -> windows::core::Result<ID3D12Device> {
                 desc.AdapterLuid
             );
             let (device, integrated) =
-                checked_device(&adapter, desc.VendorId, HostUse::ShaderPreparation)?;
+                checked_device(&adapter, desc.VendorId, desc.DeviceId, HostUse::ShaderPreparation)?;
             assert_eq!(device.GetAdapterLuid(), desc.AdapterLuid);
             let mut arch = D3D12_FEATURE_DATA_ARCHITECTURE1::default();
             let mut rt = D3D12_FEATURE_DATA_D3D12_OPTIONS5::default();
@@ -2169,7 +2170,7 @@ fn create(usage: HostUse) -> windows::core::Result<Host> {
         );
         if nvidia {
             if usage.needs_streamline(crate::xefg::on()) {
-                crate::streamline::init(&device);
+                crate::streamline::init(&device, desc.DeviceId);
             }
             #[cfg(feature = "aftermath")]
             crate::aftermath::initialize(&device);
@@ -14927,6 +14928,8 @@ struct Meter {
     /// ([`Meter::intervals_line`]).
     presented: Option<std::time::Instant>,
     intervals: Vec<u32>,
+    benchmark_intervals: Vec<u32>,
+    benchmark_ready: bool,
     prep_copies: HitchCopies,
     back_copies: HitchCopies,
     /// The caption the window had, once read.
@@ -14946,6 +14949,8 @@ impl Meter {
             logged: now,
             presented: None,
             intervals: Vec::new(),
+            benchmark_intervals: Vec::new(),
+            benchmark_ready: false,
             prep_copies: HitchCopies::default(),
             back_copies: HitchCopies::default(),
             caption: None,
@@ -14960,6 +14965,11 @@ impl Meter {
     /// so what shows as uneven motion is the change from
     /// one time to the next.
     fn intervals_line(&mut self) {
+        if !self.benchmark_intervals.is_empty() {
+            let csv = self.benchmark_intervals.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+            tracing::info!("OZFAOS_BENCH_V1 base_us={csv}");
+            self.benchmark_intervals.clear();
+        }
         let mut times = std::mem::take(&mut self.intervals);
         if times.len() >= 2 {
             let mut steps: Vec<u32> = times.windows(2).map(|w| w[0].abs_diff(w[1])).collect();
@@ -15006,6 +15016,17 @@ impl Meter {
         if let Some(before) = self.presented.replace(now) {
             let dt_us = (now - before).as_micros().min(u128::from(u32::MAX)) as u32;
             self.intervals.push(dt_us);
+            static BENCHMARK: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+                std::env::var("LARP_BENCHMARK").is_ok_and(|v| v.trim() == "1")
+            });
+            if *BENCHMARK {
+                let ready = !crate::pipeline::startup_active();
+                // Never include the interval that crosses the startup boundary.
+                if ready && self.benchmark_ready && dt_us > 0 {
+                    self.benchmark_intervals.push(dt_us);
+                }
+                self.benchmark_ready = ready;
+            }
             if thresh > 0 && u64::from(dt_us) >= thresh && !crate::pipeline::startup_active() {
                 // Samples overlap across workers and nested waits. They
                 // cannot be summed or subtracted from wall-clock time.

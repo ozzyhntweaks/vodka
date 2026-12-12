@@ -104,13 +104,44 @@ impl MouseButtons {
         held
     }
 
+    // Reconcile held bits only. Pending press edges must survive a release
+    // between two polls, and each consumer still receives its own edge.
+    fn reconcile(&self, physical: u32) {
+        self.bits.fetch_and(!0xff | (physical & 0xff), Relaxed);
+    }
+
     fn clear(&self) {
         self.bits.store(0, Relaxed);
     }
 }
 
+fn physical_mouse_buttons() -> u32 {
+    // SAFETY: plain Win32 queries.
+    [1u8, 2, 4, 5, 6].into_iter()
+        .filter(|vk| unsafe { GetAsyncKeyState((*vk).into()) } < 0)
+        .fold(0u32, |v, vk| v | 1 << vk)
+}
+
 pub(crate) fn take_aim_presses() -> u32 {
+    LATCHED.reconcile(physical_mouse_buttons());
     LATCHED.take(AIM_PRESS, super::now())
+}
+
+#[test]
+fn missed_button_up_never_latches_trigger_and_preserves_pending_tap() {
+    let buttons = MouseButtons::default();
+    let right = 1 << 2;
+    buttons.note(2, true, 100);
+    buttons.reconcile(0);
+    assert_eq!(buttons.take(PAD_PRESS, 105), right);
+    assert_eq!(buttons.take(PAD_PRESS, 110), 0);
+    assert_eq!(buttons.take(AIM_PRESS, 110), right);
+    assert_eq!(buttons.take(AIM_PRESS, 111), 0);
+    buttons.note(2, true, 200);
+    buttons.reconcile(right);
+    assert_eq!(buttons.take(PAD_PRESS, 201), right);
+    buttons.reconcile(0);
+    assert_eq!(buttons.take(PAD_PRESS, 202), 0);
 }
 
 /// Forgets every button: the focus is gone, so no button-up is coming.
@@ -259,8 +290,9 @@ pub(crate) fn mouse_button_held(vk: u8, presses: u32) -> bool {
     if larp_gpu::pipeline::holding_input() || ignored_buttons() & (1 << vk) != 0 {
         return false;
     }
-    // SAFETY: plain Win32 query.
-    (presses | LATCHED.bits.load(Relaxed)) & (1 << vk) != 0 || unsafe { GetAsyncKeyState(i32::from(vk)) } < 0
+    let physical = physical_mouse_buttons();
+    LATCHED.reconcile(physical);
+    (presses | physical) & (1 << vk) != 0
 }
 
 pub(crate) fn force_on_foot_mode() -> bool {
@@ -2229,11 +2261,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<Sample> {
         *m = Mouse { window: hwnd as usize, ..Default::default() };
     }
     // The mouse buttons held now, a bit per virtual key.
-    // SAFETY: plain Win32 queries.
-    let physical = [1u8, 2, 4, 5, 6]
-        .into_iter()
-        .filter(|vk| unsafe { GetAsyncKeyState((*vk).into()) } < 0)
-        .fold(0u32, |v, vk| v | 1 << vk);
+    let physical = physical_mouse_buttons();
     // On the title's menus and map the mouse is theirs (`menumouse`): its
     // buttons and wheel are not the bindings'. Back in the world, a button
     // still held from a menu's click does nothing until let go.
@@ -2257,6 +2285,7 @@ pub(super) fn sample(keys: &[KeyState]) -> Option<Sample> {
     FOCUS_CLICK.fetch_and(physical, Relaxed);
     SWALLOWED.fetch_and(physical, Relaxed);
     let swallowed = ignored_buttons() & physical;
+    LATCHED.reconcile(physical);
     let mouse_buttons = physical | LATCHED.take(PAD_PRESS, super::now());
     let ui_pad = super::menumouse::pad(ui, physical);
     let now = Instant::now();

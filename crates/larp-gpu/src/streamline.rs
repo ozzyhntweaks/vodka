@@ -365,8 +365,8 @@ pub fn status() -> Option<String> {
 
 /// Sets Streamline up for `device`: right after the host device is made,
 /// before any swap chain.
-pub(crate) fn init(device: &ID3D12Device) {
-    load_mfg_unlocker();
+pub(crate) fn init(device: &ID3D12Device, device_id: u32) {
+    load_mfg_unlocker(device_id);
     load_dlss_int8();
     let found = API.get_or_init(|| load(device));
     match found {
@@ -383,7 +383,7 @@ pub(crate) fn init(device: &ID3D12Device) {
 /// Loads the DLL requested by the user for the life of the process. Title
 /// startup calls this before creating an NVIDIA device. `init` also calls
 /// it before `slInit`.
-pub(crate) fn load_mfg_unlocker() {
+pub(crate) fn load_mfg_unlocker(device_id: u32) {
     static LOAD: std::sync::Once = std::sync::Once::new();
     LOAD.call_once(|| {
         let Some(path) = std::env::var_os("LARP_MFG_UNLOCKER").filter(|p| !p.is_empty()) else { return };
@@ -391,6 +391,12 @@ pub(crate) fn load_mfg_unlocker() {
             tracing::info!(
                 "MFG Unlocker: not loaded; DLSS INT8 provides frame generation (the two crash together; LARP_DLSS_INT8_FG)"
             );
+            return;
+        }
+        if native_mfg_card(device_id)
+            && !matches!(std::env::var("LARP_MFG_UNLOCKER_NATIVE").as_deref().map(str::trim), Ok("1"))
+        {
+            tracing::info!(device_id = format_args!("{device_id:#06x}"), "MFG Unlocker: skipped on native RTX 50 hardware");
             return;
         }
         let path = match std::path::absolute(&path) {
@@ -411,6 +417,20 @@ pub(crate) fn load_mfg_unlocker() {
             tracing::info!(path = %path.display(), "MFG Unlocker: DLL loaded");
         }
     });
+}
+
+// Known Blackwell consumer PCI device ID ranges. Called only for NVIDIA.
+fn native_mfg_card(device_id: u32) -> bool {
+    matches!(device_id, 0x2B00..=0x2BFF | 0x2C00..=0x2CFF | 0x2D00..=0x2DFF | 0x2F00..=0x2FFF)
+}
+
+#[test]
+fn native_mfg_detection_excludes_older_rtx_cards() {
+    assert!(native_mfg_card(0x2D19)); // Blackwell mobile
+    assert!(native_mfg_card(0x2C02));
+    assert!(!native_mfg_card(0x2504)); // Ampere
+    assert!(!native_mfg_card(0x2684)); // Ada
+    assert!(!native_mfg_card(0));
 }
 
 /// The MFG Unlocker's DLL is loaded ([`load_mfg_unlocker`]).
