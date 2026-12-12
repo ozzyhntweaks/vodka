@@ -1056,5 +1056,12 @@ export default {
   "{0}/{1} Verified": "تم التحقق من {0}/{1}",
   "{0}/{1} runtimes verified": "مكونات التشغيل التي تم التحقق منها: {0}/{1}",
   "−1 Level": "خفض مستوى واحد",
-  "−2 Levels": "خفض مستويين"
+  "−2 Levels": "خفض مستويين",
+  "Benchmark capture": "تسجيل اختبار الأداء",
+  "Record title-frame times for a session report in Console. Start a new game session to apply.": "يسجل أزمنة إطارات اللعبة لتقرير الجلسة في وحدة التحكم. ابدأ جلسة لعب جديدة لتطبيق الإعداد.",
+  "Mechanical HDD read mode": "وضع قراءة القرص الميكانيكي HDD",
+  "Serialize archive reads on a single mechanical drive. Leave off for SSDs.": "يجعل قراءة الأرشيفات متسلسلة على قرص ميكانيكي واحد. اتركه معطلاً لأقراص SSD.",
+  "No benchmark samples. Enable Benchmark capture in Advanced before playing.": "لا توجد عينات. فعّل تسجيل اختبار الأداء في الإعدادات المتقدمة قبل اللعب.",
+  "Base FPS: {0} | 1% low: {1} | 0.1% low: {2} | Samples: {3}": "الإطارات الأساسية: {0} | أدنى 1%: {1} | أدنى 0.1%: {2} | العينات: {3}",
+  "Copy benchmark report": "نسخ تقرير اختبار الأداء"
 } satisfies Record<string, string>

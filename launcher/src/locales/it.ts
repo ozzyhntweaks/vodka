@@ -1056,5 +1056,12 @@ export default {
   "{0}/{1} Verified": "{0}/{1} verificati",
   "{0}/{1} runtimes verified": "{0}/{1} runtime verificati",
   "−1 Level": "−1 livello",
-  "−2 Levels": "−2 livelli"
+  "−2 Levels": "−2 livelli",
+  "Benchmark capture": "Acquisizione benchmark",
+  "Record title-frame times for a session report in Console. Start a new game session to apply.": "Registra i tempi dei fotogrammi del gioco per un rapporto di sessione nella console. Avvia una nuova sessione per applicare.",
+  "Mechanical HDD read mode": "Modalità lettura HDD meccanico",
+  "Serialize archive reads on a single mechanical drive. Leave off for SSDs.": "Serializza le letture degli archivi su un singolo disco meccanico. Lascia disattivato per SSD.",
+  "No benchmark samples. Enable Benchmark capture in Advanced before playing.": "Nessun campione. Attiva l'acquisizione benchmark nelle impostazioni avanzate prima di giocare.",
+  "Base FPS: {0} | 1% low: {1} | 0.1% low: {2} | Samples: {3}": "FPS base: {0} | 1% low: {1} | 0.1% low: {2} | Campioni: {3}",
+  "Copy benchmark report": "Copia rapporto benchmark"
 } satisfies Record<string, string>

@@ -1301,5 +1301,12 @@ export default {
   "{0}: {1} PC Setup fixes are not applied yet ({2}). Apply them below and try again.": "{0}：還有 {1} 項電腦檢查修復尚未應用（{2}）。請在下方應用後重試。",
   "{0}: {1} PC Setup {2} not applied yet ({3}). Apply them below and try again.": "{0}：「電腦設定」中還有 {1} 項修復{2}尚未套用（{3}）。請在下方套用後再試一次。",
   "−1 Level": "降低 1 級",
-  "−2 Levels": "降低 2 級"
+  "−2 Levels": "降低 2 級",
+  "Benchmark capture": "效能測試記錄",
+  "Record title-frame times for a session report in Console. Start a new game session to apply.": "記錄遊戲影格時間以在主控台提供工作階段報告。開始新遊戲工作階段後生效。",
+  "Mechanical HDD read mode": "機械式硬碟讀取模式",
+  "Serialize archive reads on a single mechanical drive. Leave off for SSDs.": "將單一機械式硬碟上的封存讀取序列化。使用 SSD 時請保持關閉。",
+  "No benchmark samples. Enable Benchmark capture in Advanced before playing.": "尚無測試樣本。遊玩前請在進階設定啟用效能測試記錄。",
+  "Base FPS: {0} | 1% low: {1} | 0.1% low: {2} | Samples: {3}": "基礎 FPS：{0} | 1% 低幀：{1} | 0.1% 低幀：{2} | 樣本：{3}",
+  "Copy benchmark report": "複製效能測試報告"
 } satisfies Record<string, string>

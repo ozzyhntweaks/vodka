@@ -314,6 +314,8 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_SUBRENDER_WORKERS",
     "LARP_LAZY_PIPELINES",
     "LARP_PERF_OVERLAY",
+    "LARP_BENCHMARK",
+    "LARP_DSTORAGE_HDD",
     "LARP_HIDE_PIPELINE_BANNER",
     "LARP_GAME_LANGUAGE",
     "LARP_ULTRAWIDE",
@@ -543,6 +545,8 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
             "LARP_PERF_OVERLAY",
             if launch.perf_overlay { "1" } else { "0" },
         )
+        .env("LARP_BENCHMARK", if launch.benchmark_capture && kind == Kind::Play { "1" } else { "0" })
+        .env("LARP_DSTORAGE_HDD", if launch.hdd_read_mode { "1" } else { "0" })
         .env("LARP_ULTRAWIDE", if launch.ultrawide { "1" } else { "0" });
     // Optional mods never block shader preparation or Play. A missing
     // custom folder is reported in Mods and can be cleared there.

@@ -1257,5 +1257,12 @@ export default {
   "{0}/{1} runtimes verified": "已校验 {0}/{1} 项运行库",
   "{0}: {1} PC Setup {2} not applied yet ({3}). Apply them below and try again.": "{0}：「电脑检查」中还有 {1} 项修复{2}尚未应用（{3}）。请在下方应用后重试。",
   "−1 Level": "降低 1 级",
-  "−2 Levels": "降低 2 级"
+  "−2 Levels": "降低 2 级",
+  "Benchmark capture": "基准测试记录",
+  "Record title-frame times for a session report in Console. Start a new game session to apply.": "记录游戏帧时间，在控制台生成会话报告。开始新游戏会话后生效。",
+  "Mechanical HDD read mode": "机械硬盘读取模式",
+  "Serialize archive reads on a single mechanical drive. Leave off for SSDs.": "对单个机械硬盘的归档读取进行串行化。使用 SSD 时保持关闭。",
+  "No benchmark samples. Enable Benchmark capture in Advanced before playing.": "没有基准测试样本。请在游玩前于高级设置中启用基准测试记录。",
+  "Base FPS: {0} | 1% low: {1} | 0.1% low: {2} | Samples: {3}": "基础 FPS：{0} | 1% 低帧：{1} | 0.1% 低帧：{2} | 样本：{3}",
+  "Copy benchmark report": "复制基准测试报告"
 } satisfies Record<string, string>

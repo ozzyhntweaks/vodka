@@ -1272,5 +1272,12 @@ export default {
   "{0}/{1} Verified": "{0}/{1} 검증됨",
   "{0}/{1} runtimes verified": "런타임 {0}/{1} 검증됨",
   "−1 Level": "−1단계",
-  "−2 Levels": "−2단계"
+  "−2 Levels": "−2단계",
+  "Benchmark capture": "벤치마크 캡처",
+  "Record title-frame times for a session report in Console. Start a new game session to apply.": "콘솔의 세션 보고서를 위해 게임 프레임 시간을 기록합니다. 적용하려면 새 게임 세션을 시작하세요.",
+  "Mechanical HDD read mode": "기계식 HDD 읽기 모드",
+  "Serialize archive reads on a single mechanical drive. Leave off for SSDs.": "단일 기계식 디스크의 아카이브 읽기를 직렬화합니다. SSD에서는 끄세요.",
+  "No benchmark samples. Enable Benchmark capture in Advanced before playing.": "벤치마크 샘플이 없습니다. 플레이 전에 고급 설정에서 벤치마크 캡처를 켜세요.",
+  "Base FPS: {0} | 1% low: {1} | 0.1% low: {2} | Samples: {3}": "기본 FPS: {0} | 1% 하위: {1} | 0.1% 하위: {2} | 샘플: {3}",
+  "Copy benchmark report": "벤치마크 보고서 복사"
 } satisfies Record<string, string>

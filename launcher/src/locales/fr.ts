@@ -1304,5 +1304,12 @@ export default {
   "{0}/{1} runtimes verified": "{0}/{1} composants vérifiés",
   "{0}: {1} PC Setup {2} not applied yet ({3}). Apply them below and try again.": "{0} : {1} correctif(s) de Configuration PC {2} pas encore appliqué(s) ({3}). Appliquez-les ci-dessous puis réessayez.",
   "−1 Level": "−1 niveau",
-  "−2 Levels": "−2 niveaux"
+  "−2 Levels": "−2 niveaux",
+  "Benchmark capture": "Capture de benchmark",
+  "Record title-frame times for a session report in Console. Start a new game session to apply.": "Enregistre les temps de rendu du jeu pour un rapport de session dans la console. Lancez une nouvelle session pour appliquer ce réglage.",
+  "Mechanical HDD read mode": "Mode de lecture HDD mécanique",
+  "Serialize archive reads on a single mechanical drive. Leave off for SSDs.": "Sérialise les lectures des archives sur un seul disque mécanique. À désactiver sur SSD.",
+  "No benchmark samples. Enable Benchmark capture in Advanced before playing.": "Aucune mesure. Activez la capture de benchmark dans les paramètres avancés avant de jouer.",
+  "Base FPS: {0} | 1% low: {1} | 0.1% low: {2} | Samples: {3}": "FPS de base : {0} | 1% bas : {1} | 0.1% bas : {2} | Échantillons : {3}",
+  "Copy benchmark report": "Copier le rapport de benchmark"
 } satisfies Record<string, string>

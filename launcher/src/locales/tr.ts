@@ -1056,5 +1056,12 @@ export default {
   "{0}/{1} Verified": "{0}/{1} doğrulandı",
   "{0}/{1} runtimes verified": "{0}/{1} bileşen doğrulandı",
   "−1 Level": "−1 seviye",
-  "−2 Levels": "−2 seviye"
+  "−2 Levels": "−2 seviye",
+  "Benchmark capture": "Kıyaslama kaydı",
+  "Record title-frame times for a session report in Console. Start a new game session to apply.": "Konsolda oturum raporu için oyun kare sürelerini kaydeder. Uygulamak için yeni bir oyun oturumu başlatın.",
+  "Mechanical HDD read mode": "Mekanik HDD okuma modu",
+  "Serialize archive reads on a single mechanical drive. Leave off for SSDs.": "Tek bir mekanik diskte arşiv okumalarını sıraya koyar. SSD'ler için kapalı bırakın.",
+  "No benchmark samples. Enable Benchmark capture in Advanced before playing.": "Kıyaslama örneği yok. Oynamadan önce Gelişmiş ayarlarda kıyaslama kaydını açın.",
+  "Base FPS: {0} | 1% low: {1} | 0.1% low: {2} | Samples: {3}": "Temel FPS: {0} | %1 düşük: {1} | %0.1 düşük: {2} | Örnekler: {3}",
+  "Copy benchmark report": "Kıyaslama raporunu kopyala"
 } satisfies Record<string, string>

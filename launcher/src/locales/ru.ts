@@ -1316,5 +1316,12 @@ export default {
   "{0}/{1} Verified": "Проверено {0}/{1}",
   "{0}/{1} runtimes verified": "Проверено компонентов: {0}/{1}",
   "−1 Level": "−1 уровень",
-  "−2 Levels": "−2 уровня"
+  "−2 Levels": "−2 уровня",
+  "Benchmark capture": "Запись бенчмарка",
+  "Record title-frame times for a session report in Console. Start a new game session to apply.": "Записывает время кадров игры для отчёта сеанса в консоли. Начните новый сеанс игры для применения.",
+  "Mechanical HDD read mode": "Режим чтения механического HDD",
+  "Serialize archive reads on a single mechanical drive. Leave off for SSDs.": "Выполняет чтение архивов последовательно на одном механическом диске. Для SSD оставьте выключенным.",
+  "No benchmark samples. Enable Benchmark capture in Advanced before playing.": "Нет данных бенчмарка. Включите запись в расширенных настройках перед игрой.",
+  "Base FPS: {0} | 1% low: {1} | 0.1% low: {2} | Samples: {3}": "Базовый FPS: {0} | 1% low: {1} | 0.1% low: {2} | Замеры: {3}",
+  "Copy benchmark report": "Копировать отчёт бенчмарка"
 } satisfies Record<string, string>

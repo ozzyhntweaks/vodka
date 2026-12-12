@@ -1,5 +1,6 @@
 import { runtimePlan, vendor } from './runtimePlan'
 import { updateFrameMetrics } from './frameMetrics'
+import { BenchmarkSession } from './benchmark'
 import { renderMods, type ModChange, type ModList } from './mods'
 import { ShaderStats } from './shaderStats'
 import './mods.css'
@@ -204,6 +205,7 @@ let lookKeysOpen = false
 
 let telemetry: LiveTelemetry = { startedAt: null, fps: null, frameMs: null }
 let shaderStats = new ShaderStats()
+let benchmarkSession = new BenchmarkSession()
 let shaderResult: { interrupted: boolean } | undefined
 
 /* ============================================================================
@@ -713,6 +715,7 @@ function scheduleColorSave(): void {
 
 function resetLiveMetrics(kind: ProcessKind): void {
   telemetry = { startedAt: Date.now(), fps: null, frameMs: null }
+  if (kind === 'play') benchmarkSession = new BenchmarkSession()
   if (kind === 'shaders') {
     shaderStats = new ShaderStats()
     shaderResult = undefined
@@ -721,6 +724,7 @@ function resetLiveMetrics(kind: ProcessKind): void {
 
 function ingestLogMetrics(line: LogLine): void {
   const text = line.text
+  if (process?.kind === 'play' && benchmarkSession.ingest(text)) updateBenchmarkSummary()
   if (process?.active && process.kind === 'play' && updateFrameMetrics(telemetry, text)) {
     updateHeroLiveReadout()
     updateTopbarLiveChip()
@@ -2758,6 +2762,19 @@ function updateConsoleFilterCounts(): void {
   }
 }
 
+function benchmarkSummary(): string {
+  const r = benchmarkSession.report()
+  if (!r) return t('No benchmark samples. Enable Benchmark capture in Advanced before playing.')
+  return t('Base FPS: {0} | 1% low: {1} | 0.1% low: {2} | Samples: {3}',
+    r.averageBaseFps.toFixed(1), r.onePercentLowBaseFps?.toFixed(1) ?? '—',
+    r.pointOnePercentLowBaseFps?.toFixed(1) ?? '—', r.baseFrames.toLocaleString(getLanguage()))
+}
+
+function updateBenchmarkSummary(): void {
+  const summary = el('benchmark-summary')
+  if (summary) summary.textContent = benchmarkSummary()
+}
+
 function renderConsole(): string {
   const counts = logFilterCounts()
   return `
@@ -2777,6 +2794,10 @@ function renderConsole(): string {
           <button type="button" class="btn sm" data-action="clear-logs">${tx('Clear')}</button>
           <button type="button" class="btn sm" data-action="open-logs">${icons.folder}<span>${tx('Open Logs Folder')}</span></button>
         </div>
+      </div>
+      <div class="console-toolbar">
+        <span id="benchmark-summary">${esc(benchmarkSummary())}</span>
+        <button type="button" class="btn sm" data-action="copy-benchmark">${icons.copy}<span>${tx('Copy benchmark report')}</span></button>
       </div>
       <div class="console-surface">
         <div class="console-output" id="log-console" role="log" aria-label="${tx('Process output')}" tabindex="0"></div>
@@ -3954,6 +3975,16 @@ async function runAction(name: string, triggerBtn?: HTMLButtonElement): Promise<
     case 'jump-latest': {
       setAutoScroll(true)
       el('log-console')?.focus()
+      break
+    }
+    case 'copy-benchmark': {
+      const report = benchmarkSession.report()
+      if (!report) {
+        setNotice(benchmarkSummary())
+        break
+      }
+      await navigator.clipboard.writeText(JSON.stringify(report, null, 2))
+      if (triggerBtn) flashCopied(triggerBtn, 1400)
       break
     }
     case 'copy-logs': {

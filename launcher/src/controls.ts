@@ -306,6 +306,18 @@ export const launchFields: LaunchFieldMeta[] = [
     unit: 'MiB',
   },
   {
+    key: 'benchmarkCapture',
+    label: 'Benchmark capture',
+    description: 'Record title-frame times for a session report in Console. Start a new game session to apply.',
+    control: 'toggle',
+  },
+  {
+    key: 'hddReadMode',
+    label: 'Mechanical HDD read mode',
+    description: 'Serialize archive reads on a single mechanical drive. Leave off for SSDs.',
+    control: 'toggle',
+  },
+  {
     key: 'dstorageCacheGb',
     label: 'DirectStorage Cache Cap',
     description: 'Disk space for recently loaded game data.',
@@ -514,6 +526,8 @@ export const advancedEngineFields: string[] = [
   'cardBudget',
   'keptMipsMb',
   'dstorageCacheGb',
+  'hddReadMode',
+  'benchmarkCapture',
   'scaling_mode',
   'taa',
   'motion_blur_limit',
