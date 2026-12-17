@@ -2345,6 +2345,7 @@ impl HostTexture {
 impl Drop for HostTexture {
     fn drop(&mut self) {
         use std::sync::atomic::Ordering::Relaxed;
+        crate::ui_half::released(&self.texture);
         // Before the COM field drops and its pointer can be reused. Both own
         // and at_handle inherit the actual GetDesc flags from new.
         if crate::host::is_target_capable(self.flags) {
