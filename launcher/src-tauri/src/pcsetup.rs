@@ -674,6 +674,18 @@ mod tests {
     }
 
     #[test]
+    fn play_sets_high_performance_only_on_multi_gpu_pcs_that_lack_it() {
+        assert_eq!(gpu_pref_to_replace(1, ""), None);
+        assert_eq!(gpu_pref_to_replace(1, "GpuPreference=1;"), None);
+        assert_eq!(gpu_pref_to_replace(2, "GpuPreference=2;AutoHDREnable=1;"), None);
+        assert_eq!(gpu_pref_to_replace(2, "Other=1;gpupreference=2"), None);
+        assert_eq!(gpu_pref_to_replace(2, ""), Some("Let Windows decide"));
+        assert_eq!(gpu_pref_to_replace(2, "GpuPreference=0;"), Some("Let Windows decide"));
+        let power_saving = "AutoHDREnable=1;GpuPreference=1;";
+        assert_eq!(gpu_pref_to_replace(3, power_saving), Some("Power saving"));
+    }
+
+    #[test]
     fn only_explicitly_disabled_hags_offers_an_admin_fix() {
         let on = hags_check(Some(2));
         assert_eq!((on.status, on.fix), (Status::Ok, None));

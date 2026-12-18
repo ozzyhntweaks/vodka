@@ -291,6 +291,19 @@ pub(crate) fn gpu_preference(field: &str) -> Option<&str> {
         .then(|| value.trim())
 }
 
+/// Before Play on a PC with more than one GPU: the setting `vodka.exe` had if it
+/// must be changed to High performance, or `None` when nothing needs writing.
+pub(crate) fn gpu_pref_to_replace(adapters: usize, current: &str) -> Option<&'static str> {
+    if adapters < 2 {
+        return None;
+    }
+    match current.split(';').find_map(gpu_preference) {
+        Some("2") => None,
+        Some("1") => Some("Power saving"),
+        _ => Some("Let Windows decide"),
+    }
+}
+
 // The same REG_SZ can contain other graphics settings for this executable.
 #[cfg(any(windows, test))]
 pub(crate) fn high_performance_value(current: &str) -> String {

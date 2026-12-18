@@ -66,3 +66,29 @@ pub(crate) fn ensure_nvprofile(exe: &Path, root: &Path, output: &mut Output) {
         }
     }
 }
+
+/// On a PC with more than one GPU (a laptop's integrated + discrete card),
+/// sets Windows' per-app GPU preference for `vodka.exe` to High performance
+/// before it runs, backing up the game's own adapter choice. The same HKCU
+/// value as the Setup tab's "Use High performance GPU" fix; no administrator
+/// approval. Other graphics settings in the value are kept.
+pub(crate) fn ensure_gpu_pref(exe: &Path, output: &mut Output) {
+    use super::checks::{gpu_pref_to_replace, gpu_pref_value, set_gpu_pref_high};
+    let Ok(exe) = crate::pcsetup::setup_runner(exe) else {
+        return;
+    };
+    let Ok(current) = gpu_pref_value(exe) else {
+        return;
+    };
+    let Some(previous) = gpu_pref_to_replace(super::hardware::adapters().len(), &current) else {
+        return;
+    };
+    match set_gpu_pref_high(exe) {
+        Ok(()) => output.note(format!(
+            "Windows graphics setting: vodka.exe now uses the High performance GPU (was {previous}; this PC has more than one GPU). Change it in Settings > System > Display > Graphics."
+        )),
+        Err(err) => output.note(format!(
+            "Could not set vodka.exe to the High performance GPU ({err}); continuing launch."
+        )),
+    }
+}

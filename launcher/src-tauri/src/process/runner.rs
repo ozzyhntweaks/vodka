@@ -299,6 +299,7 @@ impl Runner {
                 }
                 crate::pcsetup::repair_bundled_promoted_sidecars(config, root);
                 warn_foreign_shaders(config, root, output);
+                ensure_gpu_pref(&config.paths.larp_exe, output);
                 if nvidia {
                     ensure_nvprofile(&config.paths.larp_exe, root, output);
                 }
@@ -306,6 +307,7 @@ impl Runner {
             Kind::Shaders => {
                 crate::pcsetup::repair_bundled_promoted_sidecars(config, root);
                 warn_foreign_shaders(config, root, output);
+                ensure_gpu_pref(&config.paths.larp_exe, output);
             }
             Kind::Profile => {}
         };

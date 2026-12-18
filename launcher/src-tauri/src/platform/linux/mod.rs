@@ -40,6 +40,7 @@ pub(crate) fn setup_apply(
 ) -> anyhow::Result<crate::pcsetup::pagefile::Outcome> {
     anyhow::bail!("Reviewed PC changes are available on Windows only")
 }
+pub(crate) fn ensure_gpu_pref(_: &Path, _: &mut crate::process::Output) {}
 
 use crate::config::Config;
 pub(crate) fn host_facts(
