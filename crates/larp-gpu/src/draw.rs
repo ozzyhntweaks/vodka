@@ -8058,7 +8058,14 @@ impl State {
             &mut self.root_uav_slots,
             heap_key,
             address,
-            |a| Ok(self.memo.find_ref(a, 1, Asker::RootSrv)?.cloned()),
+            |a| {
+                // A buffer object of the uploaded class the shader writes leaves
+                // it before the lookup (`crate::bufobj::shader_writable`).
+                if writes {
+                    crate::bufobj::shader_writable(a as usize, 1);
+                }
+                Ok(self.memo.find_ref(a, 1, Asker::RootSrv)?.cloned())
+            },
             |view| {
                 let index = host.dynamic(1)?;
                 #[cfg(feature = "diagnostics")]

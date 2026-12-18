@@ -4489,6 +4489,10 @@ fn buffer_uav_inner(
     force_raw: bool,
 ) -> MakeResult<MadeView> {
     use buffer_null as w;
+    // Shaders may write through it: a buffer object of the uploaded class
+    // there leaves it now, and the view shows the copy later readers find
+    // (`crate::bufobj::shader_writable`, GimzzyLarp efeb417).
+    crate::bufobj::shader_writable(address as usize, len as usize);
     let Some(shadow) = crate::shadow::try_found(address, len)? else {
         null_buffer(w::NO_COPY);
         return Ok(None);

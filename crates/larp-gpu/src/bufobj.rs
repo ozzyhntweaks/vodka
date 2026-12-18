@@ -507,6 +507,40 @@ pub(crate) fn destination(at: usize, len: usize) {
     }
 }
 
+/// `LARP_BUFOBJ_WRITE_EARLY` (default on; `0`: off, the old way): whether
+/// an object of the class leaves it when a view shaders may write is made of
+/// it or a root view a shader writes is bound at it ([`shader_writable`]).
+/// From GimzzyLarp `efeb417` (GPL-3.0-or-later).
+pub(crate) fn write_early() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var_os("LARP_BUFOBJ_WRITE_EARLY").is_none_or(|v| v != "0");
+        if !on {
+            tracing::info!(
+                "buffer objects (LARP_BUFOBJ_WRITE_EARLY=0): an object leaves its class only when a bind declares \
+                 shader writes on its uploaded copy; that dispatch's writes stay in the uploaded copy, which later \
+                 readers do not see"
+            );
+        }
+        on
+    })
+}
+
+/// A view shaders may write is about to be made of `[at, at + len)`, or a
+/// root view a shader writes bound at `at` (`len` 1): the objects of the
+/// class there leave it first ([`Leave::ShaderWrites`]), so the lookup
+/// that follows finds their mirrored copies. Left to the bind's declaration
+/// (`crate::shadow::Shadow::gpu_writes`), the view would show the uploaded
+/// copy: the dispatch writes it, the object leaves then, and every later
+/// lookup answers with a mirrored copy made from title memory, so what that
+/// dispatch wrote reached neither title memory nor any later reader.
+#[inline]
+pub(crate) fn shader_writable(at: usize, len: usize) {
+    if ANY.load(Relaxed) && write_early() {
+        leave_over(at, len, Leave::ShaderWrites);
+    }
+}
+
 /// Write locks opened on objects so far, counted after the object's own
 /// count ([`opened`]).
 static OPENED: AtomicU64 = AtomicU64::new(0);
