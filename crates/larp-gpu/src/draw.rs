@@ -1618,13 +1618,20 @@ struct FedTableSrvEntry {
 }
 const _: () = assert!(std::mem::size_of::<FedTableSrvEntry>() == 32);
 
-/// 2-way set-associative cache (256 sets x 2 ways = 512 entries; each set is one
-/// 64-byte cache line) for fed-heap raw buffer SRVs, avoiding direct-mapped
-/// conflict evictions and redundant `CreateShaderResourceView` UMD calls.
+/// A list's fed-heap raw SRV slots by range: a 2-way set-associative front
+/// (256 sets x 2 ways = 512 entries; each set is one 64-byte cache line) that
+/// avoids redundant `CreateShaderResourceView` UMD calls, and behind it every
+/// range the list gave a slot since the last clear. A front miss alone must
+/// not take another slot: each one is held until the list's submission has
+/// run, so a busy list (thousands of distinct ranges, more than the front
+/// holds) would take a new slot at every bind of an evicted range and run the
+/// dynamic slots out (#3971). The map keeps one slot per range and list.
 struct FedTableSrvCache {
     entries: Box<[[FedTableSrvEntry; 2]; 256]>,
     mru: [u8; 256],
     epoch: u16,
+    /// `(heap, at, len)` -> `(slot, bias, shadow)`, cleared with the front.
+    spill: crate::host::FastMap<(usize, u64, u32), (u32, u32, bool)>,
 }
 
 impl Default for FedTableSrvCache {
@@ -1633,6 +1640,7 @@ impl Default for FedTableSrvCache {
             entries: Box::new([[FedTableSrvEntry::default(); 2]; 256]),
             mru: [0; 256],
             epoch: 1,
+            spill: Default::default(),
         }
     }
 }
@@ -1657,11 +1665,22 @@ impl FedTableSrvCache {
                 return Some((e.slot, e.bias));
             }
         }
-        None
+        let &(slot, bias, shadow) = self.spill.get(&key)?;
+        if in_bundle && !shadow {
+            return None;
+        }
+        self.front(key, slot, bias, shadow);
+        Some((slot, bias))
     }
 
     #[inline]
     fn insert(&mut self, key: (usize, u64, u32), slot: u32, bias: u32, shadow: bool) {
+        self.front(key, slot, bias, shadow);
+        self.spill.insert(key, (slot, bias, shadow));
+    }
+
+    #[inline]
+    fn front(&mut self, key: (usize, u64, u32), slot: u32, bias: u32, shadow: bool) {
         let (heap, at, len) = key;
         let idx = Self::index(key);
         let ways = &mut self.entries[idx];
@@ -1681,6 +1700,7 @@ impl FedTableSrvCache {
     }
 
     fn clear(&mut self) {
+        self.spill.clear();
         self.epoch = self.epoch.wrapping_add(1);
         if self.epoch == 0 {
             self.entries.fill([FedTableSrvEntry::default(); 2]);
@@ -17659,12 +17679,17 @@ mod promoted_stage_cache_tests {
         cache.insert(other, 11, 4, false);
         assert_eq!(cache.get(key, false), Some((10, 4)));
         assert_eq!(cache.get(other, false), Some((11, 4)));
-        // A third colliding key evicts the LRU way (`key`), keeping `other` and `third`.
+        // A third colliding key evicts the LRU way (`key`) from the front,
+        // keeping `other` and `third`; the spill still holds `key`'s slot.
         cache.insert(third, 12, 8, true);
-        assert_eq!(cache.get(key, false), None);
+        let front = &cache.entries[FedTableSrvCache::index(key)];
+        assert!(front.iter().all(|e| (e.heap, e.at, e.len) != key));
         assert_eq!(cache.get(other, false), Some((11, 4)));
         assert_eq!(cache.get(third, true), Some((12, 8)));
+        assert_eq!(cache.get(key, false), Some((10, 4)));
+        assert_eq!(cache.get(other, true), None);
         cache.clear();
+        assert_eq!(cache.get(key, false), None);
         assert_eq!(cache.get(other, false), None);
         assert_eq!(cache.get(third, true), None);
         cache.epoch = 1;
@@ -17683,6 +17708,23 @@ mod promoted_stage_cache_tests {
             reset(&mut state);
             assert_eq!(state.fed_table_srv_cache.get(key, false), None);
         }
+    }
+
+    #[test]
+    fn fed_table_srv_cache_keeps_one_slot_per_range_past_the_front() {
+        // #3971: more distinct ranges than the 256-entry front must not ask
+        // for new slots when they are bound again in the same list.
+        let mut cache = FedTableSrvCache::default();
+        let keys: Vec<_> = (0..4096u64).map(|i| (7usize, 0x10_0000 + i * 256, 64u32)).collect();
+        for (n, &key) in keys.iter().enumerate() {
+            assert_eq!(cache.get(key, true), None);
+            cache.insert(key, n as u32, 0, true);
+        }
+        for (n, &key) in keys.iter().enumerate().rev() {
+            assert_eq!(cache.get(key, true), Some((n as u32, 0)));
+        }
+        cache.clear();
+        assert!(keys.iter().all(|&key| cache.get(key, false).is_none()));
     }
 
     #[test]
