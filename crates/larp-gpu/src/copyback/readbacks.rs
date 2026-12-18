@@ -79,6 +79,28 @@ fn seqlock_rejects_a_sample_taken_before_a_landing_or_upload() {
     );
 }
 
+#[test]
+fn upload_retries_a_landing_and_publishes_only_the_settled_bytes() {
+    let mut out = [0; 16];
+    let start = out.as_ptr() as usize;
+    created(start, out.len(), true);
+    let rb = at(start).unwrap();
+    assert!(released(start));
+    let mut reads = 0;
+    rb.snapshot_upload(&mut out, |bytes| {
+        reads += 1;
+        bytes.fill(reads);
+        if reads == 1 {
+            rb.begin_land();
+            rb.finish_land(None);
+        }
+    });
+    assert_eq!(out, [2; 16]);
+    let hash = *blake3::hash(&out).as_bytes();
+    assert_eq!(rb.compare_seqlocked(|| Some(hash)), Compared::Equal(hash, 4));
+    assert!(!rb.resend.load(Relaxed));
+}
+
 macro_rules! once {
     ($($arg:tt)*) => {{
         static ONCE: std::sync::Once = std::sync::Once::new();
@@ -112,6 +134,9 @@ pub(crate) struct Readback {
     /// The hash of its title memory as the layer last left it (a landing)
     /// or sent it up (an upload); `None` before either.
     hash: Mutex<Option<[u8; 32]>>,
+    /// An upload went up with no settled snapshot: the next close sends
+    /// the object again whatever it finds (DILIH 1.4.2).
+    resend: AtomicBool,
     #[cfg(feature = "diagnostics")]
     landings: AtomicU64,
     /// Read locks by what they found ([`Found`]).
@@ -196,6 +221,57 @@ impl Readback {
         let mut slot = self.hash.lock().unwrap_or_else(|e| e.into_inner());
         *slot = Some(hash);
         self.seq.fetch_add(2, Ordering::Release);
+    }
+
+    /// One try at the upload's snapshot under the `seq` seqlock (DILIH 1.4.2).
+    fn try_snapshot(&self, out: &mut [u8], read: &mut impl FnMut(&mut [u8])) -> bool {
+        let seq = self.seq.load(Ordering::Acquire);
+        if seq % 2 != 0 {
+            return false;
+        }
+        read(out);
+        std::sync::atomic::fence(Ordering::Acquire);
+        let hash = *blake3::hash(out).as_bytes();
+        let mut slot = self.hash.lock().unwrap_or_else(|e| e.into_inner());
+        if self.seq.load(Ordering::Acquire) != seq {
+            return false;
+        }
+        *slot = Some(hash);
+        self.seq.fetch_add(2, Ordering::Release);
+        true
+    }
+
+    /// Reads title memory and publishes its hash as one atomic seqlock snapshot
+    /// so a concurrent landing neither sends stale bytes up nor triggers a false
+    /// CPU-write resend on the next close. Bounded retry budget prevents long
+    /// scheduler yield stalls while avoiding torn mid-landing reads.
+    fn snapshot_upload(&self, out: &mut [u8], mut read: impl FnMut(&mut [u8])) {
+        const SPINS: usize = 4;
+        const YIELDS: usize = 64;
+        for attempt in 0..(SPINS + 2) {
+            if self.try_snapshot(out, &mut read) {
+                return;
+            }
+            if attempt < SPINS {
+                std::hint::spin_loop();
+            } else {
+                std::thread::yield_now();
+            }
+        }
+        for _ in 0..YIELDS {
+            if self.seq.load(Ordering::Acquire) % 2 == 0
+                && self.try_snapshot(out, &mut read)
+            {
+                return;
+            }
+            std::thread::yield_now();
+        }
+        // A landing holds alive throughout the copy and hash publication.
+        // Exclude a new landing as well as waiting out the current one.
+        let _alive = self.lock_alive();
+        self.resend.store(true, Ordering::Release);
+        read(out);
+        self.finish_upload(*blake3::hash(out).as_bytes());
     }
 
     /// Evaluates `sample()` under the `seq` seqlock and compares it against
@@ -341,6 +417,7 @@ pub(crate) fn created(start: usize, len: usize, coherent: bool) {
         sent: AtomicU64::new(0),
         seq: AtomicU64::new(0),
         hash: Mutex::new(None),
+        resend: AtomicBool::new(false),
         #[cfg(feature = "diagnostics")]
         landings: AtomicU64::new(0),
         #[cfg(feature = "diagnostics")]
@@ -649,10 +726,14 @@ pub(crate) fn land(backs: Vec<Back>) {
     }
 }
 
-/// `bytes`, the object's title memory, went up to its card copy
-/// (`crate::shadow`'s uploads): what the layer left on the card.
-pub(crate) fn sent_up(rb: &Readback, bytes: &[u8]) {
-    rb.finish_upload(*blake3::hash(bytes).as_bytes());
+/// Snapshots title memory into `out` and records its hash under the `seq`
+/// seqlock so concurrent landings cannot race with uploads (DILIH 1.4.2).
+pub(crate) fn upload_snapshot(rb: &Readback, out: &mut [u8]) {
+    rb.snapshot_upload(out, |buf| {
+        if !crate::host::read_title(rb.start as *const u8, buf) {
+            buf.fill(0);
+        }
+    });
 }
 
 // ----- The title's locks -----
@@ -709,16 +790,19 @@ pub(crate) fn locked(rb: &Readback, read: bool) {
 /// write, which goes up whole to the card ahead of the next submission.
 pub(crate) fn closing(rb: &Readback) {
     add(CLOSES, 1);
-    match rb.compare_seqlocked(|| title_hash(rb)) {
-        Compared::NotJudged => {
-            add(CLOSE_NOT_JUDGED, 1);
-            return;
+    let force_resend = rb.resend.swap(false, Ordering::AcqRel);
+    if !force_resend {
+        match rb.compare_seqlocked(|| title_hash(rb)) {
+            Compared::NotJudged => {
+                add(CLOSE_NOT_JUDGED, 1);
+                return;
+            }
+            Compared::Equal(_, _) => {
+                add(CLOSE_UNCHANGED, 1);
+                return;
+            }
+            Compared::Different { .. } => {}
         }
-        Compared::Equal(_, _) => {
-            add(CLOSE_UNCHANGED, 1);
-            return;
-        }
-        Compared::Different { .. } => {}
     }
     add(CPU_WRITES, 1);
     add(CPU_WRITE_BYTES, rb.len as u64);
