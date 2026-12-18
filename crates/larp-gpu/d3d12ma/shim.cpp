@@ -141,6 +141,7 @@ struct Heaps {
     // Under lock, including equal-size replacements and actual destruction
     // after GPU retirement. Rejected trial placements never become pieces.
     UINT64 revision[5] = {};
+    UINT64 last_sparse_most = 500;
     std::atomic<UINT64> sparse_scan{0};
 };
 
@@ -482,6 +483,7 @@ extern "C" void larp_d3d12ma_where(Heaps* heaps, ID3D12Resource* texture, UINT64
 struct SparseStats {
     UINT64 pooled, taken, page;
     UINT64 revisions[64]; // one per returned heap, up to mips::COMPACT_HEAPS
+    UINT8 pools[64];      // pool index (0..5) per returned heap
 };
 static thread_local SparseStats last_sparse;
 extern "C" BOOL larp_d3d12ma_sparse_stats(UINT64* pooled, UINT64* taken, UINT64* page, UINT64* revisions, UINT64 count) noexcept {
@@ -490,6 +492,32 @@ extern "C" BOOL larp_d3d12ma_sparse_stats(UINT64* pooled, UINT64* taken, UINT64*
     *taken = last_sparse.taken;
     *page = last_sparse.page;
     std::copy_n(last_sparse.revisions, count, revisions);
+    return TRUE;
+}
+extern "C" BOOL larp_d3d12ma_sparse_pools(UINT8* pools, UINT64 count) noexcept {
+    if (count > 64 || (count > 0 && !pools)) return FALSE;
+    std::copy_n(last_sparse.pools, count, pools);
+    return TRUE;
+}
+extern "C" BOOL larp_d3d12ma_dest_room(Heaps* heaps, UINT64* out_free_by_pool, UINT64 cap) noexcept {
+    if (!heaps || !out_free_by_pool || cap < 5) return FALSE;
+    UINT64 room[5] = {};
+    HRESULT hr = guarded([&]() -> HRESULT {
+        std::lock_guard<std::mutex> g(heaps->lock);
+        const UINT64 most = heaps->last_sparse_most;
+        for (const auto& [heap, held] : heaps->taken) {
+            (void)heap;
+            if (held.pool < 0 || held.pool >= 5 || held.pool == 1) continue; // Targets never move.
+            const UINT64 size = heaps->sizes[held.pool];
+            if (held.taken * 1000 > size * most) {
+                room[held.pool] += size - (std::min)(held.taken, size);
+            }
+        }
+        return S_OK;
+    });
+    if (FAILED(hr)) return FALSE;
+    std::fill_n(out_free_by_pool, cap, 0);
+    std::copy_n(room, 5, out_free_by_pool);
     return TRUE;
 }
 
@@ -522,6 +550,7 @@ extern "C" void larp_d3d12ma_sparse(Heaps* heaps, UINT64 most, UINT64* sparse, U
         PoolSpace pools[5] = {};
         {
             std::lock_guard<std::mutex> g(heaps->lock);
+            heaps->last_sparse_most = most;
             for (const auto& [heap, held] : heaps->taken) {
                 if (held.pool == 1) continue; // Targets never move.
                 auto& pool = pools[held.pool];
@@ -560,7 +589,10 @@ extern "C" void larp_d3d12ma_sparse(Heaps* heaps, UINT64 most, UINT64* sparse, U
         }
         for (UINT64 i = last_sparse.page * cap; i < found.size() && *count < cap; ++i) {
             const auto& c = found[i];
-            if (*count < 64) last_sparse.revisions[*count] = pools[c.pool].revision;
+            if (*count < 64) {
+                last_sparse.revisions[*count] = pools[c.pool].revision;
+                last_sparse.pools[*count] = static_cast<UINT8>(c.pool);
+            }
             sparse[(*count)++] = c.heap;
         }
         return S_OK;

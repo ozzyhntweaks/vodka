@@ -60,6 +60,7 @@ unsafe extern "C" {
     // LarpCity PR #5691: heap compaction.
     fn larp_d3d12ma_where(heaps: *mut c_void, texture: *mut c_void, heap: *mut u64, taken: *mut u64, size: *mut u64);
     fn larp_d3d12ma_sparse(heaps: *mut c_void, most: u64, sparse: *mut u64, cap: u64, count: *mut u64, free: *mut u64);
+    fn larp_d3d12ma_dest_room(heaps: *mut c_void, out_free_by_pool: *mut u64, cap: u64) -> i32;
     fn larp_d3d12ma_relocate(
         heaps: *mut c_void,
         device: *mut c_void,
@@ -270,6 +271,16 @@ pub(crate) fn sparse(most_milli: u64, cap: usize) -> Option<(Vec<u64>, u64)> {
     unsafe { larp_d3d12ma_sparse(allocator.raw, most_milli, heaps.as_mut_ptr(), cap as u64, &mut count, &mut free) };
     heaps.truncate(count as usize);
     Some((heaps, free))
+}
+
+/// Free bytes in the non-sparse heaps of each of the 5 texture pools (`pools[0..5].elsewhere`),
+/// or `None` if the allocator is not initialized or the query fails.
+pub(crate) fn dest_room() -> Option<[u64; 5]> {
+    let allocator = ALLOCATOR.get()?.as_ref()?;
+    let mut room = [0u64; 5];
+    // SAFETY: the allocator is live for the run; `room` has capacity for 5 u64 entries.
+    let ok = unsafe { larp_d3d12ma_dest_room(allocator.raw, room.as_mut_ptr(), room.len() as u64) };
+    (ok != 0).then_some(room)
 }
 
 /// A texture like `old` (its description, in the copy-destination state),

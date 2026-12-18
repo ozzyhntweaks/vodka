@@ -3066,8 +3066,10 @@ const SPARSE_MILLI: u64 = 500;
 const COMPACT_MOST_REFUSED: u32 = 4;
 
 /// Since the start: textures moved and their bytes, kept ones dropped from
-/// sparse heaps, moves refused.
+/// sparse heaps, moves refused for room (`Refusal::NoFit` only).
 static COMPACTED: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+static COMPACT_REFUSED_REJECTED: AtomicU64 = AtomicU64::new(0);
+static COMPACT_REFUSED_DRIVER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum CompactionMode {
@@ -3125,6 +3127,7 @@ fn current_compaction_mode() -> CompactionMode {
 // returns owned values only, never pointers into its heap table.
 unsafe extern "C" {
     fn larp_d3d12ma_sparse_stats(pooled: *mut u64, taken: *mut u64, page: *mut u64, revisions: *mut u64, count: u64) -> i32;
+    fn larp_d3d12ma_sparse_pools(pools: *mut u8, count: u64) -> i32;
     #[cfg(test)]
     fn larp_d3d12ma_sparse_page(scan: u64, count: u64, cap: u64) -> u64;
     fn larp_d3d12ma_last_refusal() -> u32;
@@ -3142,7 +3145,10 @@ struct SparseHeaps {
     page: usize,
     // Indexed by candidate rank. Changes whenever a piece in that
     // candidate's pool is allocated, moved or actually returned.
+    #[allow(dead_code)]
     revisions: [u64; COMPACT_HEAPS],
+    pools: [u8; COMPACT_HEAPS],
+    dest_free: [u64; 5],
     pressure: Pressure,
 }
 
@@ -3172,12 +3178,18 @@ fn sparse_heaps() -> Option<SparseHeaps> {
     if ok == 0 || !movable_pools(pooled, taken, crate::texheap::block(), free, card_over) {
         return None;
     }
+    let mut pools = [0u8; COMPACT_HEAPS];
+    // SAFETY: sparse returns at most COMPACT_HEAPS ids; `pools` has capacity for all of them.
+    if unsafe { larp_d3d12ma_sparse_pools(pools.as_mut_ptr(), ids.len() as u64) } == 0 {
+        return None;
+    }
+    let dest_free = crate::texheap::dest_room().unwrap_or([0; 5]);
     let pressure = Pressure {
         level: crate::cardmem::pressure_level(),
         over_target: card_over,
         at_budget: figures.is_some_and(|(f, _)| f.budget != 0 && f.used >= f.budget),
     };
-    Some(SparseHeaps { ids, page: page as usize, revisions, pressure })
+    Some(SparseHeaps { ids, page: page as usize, revisions, pools, dest_free, pressure })
 }
 
 /// Arkenoz's VODKA #1008 moves the scan earlier. Only crossing the actual
@@ -3195,6 +3207,11 @@ fn compaction_pressure(figures: Option<(crate::cardmem::Figures, u64)>, always: 
 /// moves refused for room.
 pub(crate) fn compacted() -> [u64; 4] {
     std::array::from_fn(|i| COMPACTED[i].load(Relaxed))
+}
+
+/// Non-`NoFit` compaction refusals since the start: `[rejected, driver]`.
+pub(crate) fn compacted_refusals() -> [u64; 2] {
+    [COMPACT_REFUSED_REJECTED.load(Relaxed), COMPACT_REFUSED_DRIVER.load(Relaxed)]
 }
 
 /// Diagnostics builds with `LARP_KEPT_CHECK=1` (read once): a change

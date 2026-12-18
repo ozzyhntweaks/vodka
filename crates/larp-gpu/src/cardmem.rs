@@ -575,6 +575,7 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
             (pooled, taken.saturating_sub(all.saturating_sub(pooled)), Some(pool_free_mb(pools)))
         });
     let [moved, moved_bytes, dropped, no_room] = crate::mips::compacted();
+    let [refused_rejected, refused_driver] = crate::mips::compacted_refusals();
     let a = crate::hostmem::now();
     let pools = a
         .largest(crate::hostmem::Place::Card)
@@ -618,6 +619,8 @@ fn summary(level: u32, pool: u64, pool_budget: u64, refused: u64, f: Figures, in
         moved_mb = mb(moved_bytes),
         dropped,
         no_room,
+        refused_rejected,
+        refused_driver,
         pool_mb = mb(pool),
         pool_budget_mb = mb(pool_budget),
         refused,
@@ -920,10 +923,11 @@ pub(crate) fn line(a: &crate::hostmem::Account, kept: u64) -> String {
     let heaps = crate::texheap::blocks().map_or(String::new(), |[blocks, pooled, all]| {
         let taken = crate::texheap::bytes().map_or(0, |[_, taken]| taken.saturating_sub(all.saturating_sub(pooled)));
         let [moved, moved_bytes, dropped, no_room] = crate::mips::compacted();
+        let [refused_rejected, refused_driver] = crate::mips::compacted_refusals();
         format!(
             "; the streamed textures' heaps: {blocks} blocks ({} MB pooled, {} MB of them taken), {} MB in heaps of one \
              texture; compacted since the start: {moved} textures moved ({} MB), {dropped} kept ones dropped from \
-             sparse heaps, {no_room} moves with no room",
+             sparse heaps, {no_room} moves with no room, {refused_rejected} rejected, {refused_driver} driver refused",
             mb(pooled),
             mb(taken),
             mb(all.saturating_sub(pooled)),

@@ -219,7 +219,7 @@ fn calm_compaction_slices_and_submission_deadline_bound_work_and_allow_concurren
     assert_eq!(order.len(), 1);
     drop(reader);
 
-    let calm = Limits::for_pass(Caller::Worker, Pressure::default());
+    let calm = Limits::for_pass(Caller::Worker, Pressure::default(), [1 << 20; 5]);
     assert_eq!(calm.max_textures, COMPACT_CALM_TEXTURES);
     assert_eq!(calm.max_bytes, COMPACT_CALM_BYTES);
     assert!(calm.deadline.is_none());
@@ -231,6 +231,7 @@ fn calm_compaction_slices_and_submission_deadline_bound_work_and_allow_concurren
             over_target: false,
             at_budget: false,
         },
+        [1 << 20; 5],
     );
     assert_eq!(pressure.max_textures, COMPACT_MOST_TEXTURES);
     assert_eq!(pressure.max_bytes, COMPACT_MOST_BYTES);
