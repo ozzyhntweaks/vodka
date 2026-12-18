@@ -10,6 +10,12 @@
 //! A crash leaves the old version or the new one, never a mix; leftovers
 //! are removed on sight. Deleting a container renames it away first.
 //!
+//! Other programs read the files too: a virus scanner or the search
+//! indexer opens each blob just written, and Windows refuses to rename a
+//! folder while any file in it is open (error 5), whatever the sharing.
+//! So the commit and delete renames wait for the file to be let go
+//! ([`patiently`]; from larp-winner 1.6.3, AvixWinner).
+//!
 //! Names are exact: a version's `manifest` holds the container's name, its
 //! display name and the blob names (blob `i` is the file `i`), so case,
 //! characters the host forbids, reserved device names and length never
@@ -74,6 +80,46 @@ static SAVES: LazyLock<Arc<order::Order>> = LazyLock::new(Arc::default);
 
 fn saves_lock() -> order::Turn<'static> {
     SAVES.enter()
+}
+
+/// Waits between tries of a step another program is in the way of: about
+/// a third of a second in all, then the error stands.
+const BUSY_WAITS_MS: [u64; 6] = [5, 10, 20, 40, 80, 160];
+
+/// Whether `e` is what Windows answers while another program has the file,
+/// or a file in the folder, open: access denied, sharing violation, lock
+/// violation, and "directory not empty" for a folder whose file is still
+/// being let go.
+fn busy(e: &std::io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(5 | 32 | 33 | 145))
+}
+
+/// `step`, tried again after a short wait while the answer is [`busy`].
+fn patiently<T>(
+    what: &str,
+    path: &Path,
+    mut step: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let mut waited = 0;
+    for wait in BUSY_WAITS_MS {
+        match step() {
+            Err(e) if busy(&e) => {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+                waited += wait;
+            }
+            other => {
+                if waited > 0 {
+                    tracing::info!(
+                        path = %path.display(),
+                        waited_ms = waited,
+                        "game save: {what} went through once another program let the files go"
+                    );
+                }
+                return other;
+            }
+        }
+    }
+    step()
 }
 
 pub(super) fn flush_on_console_event() {
@@ -232,7 +278,9 @@ fn commit(
 ) -> std::io::Result<()> {
     let staged = dir.join(format!("v{number}.new"));
     if staged.exists() {
-        std::fs::remove_dir_all(&staged)?;
+        patiently("clearing an unfinished version", &staged, || {
+            std::fs::remove_dir_all(&staged)
+        })?;
     }
     std::fs::create_dir_all(&staged)?;
     let write = |path: PathBuf, data: &[u8]| -> std::io::Result<()> {
@@ -252,8 +300,8 @@ fn commit(
     let names: Vec<&str> = blobs.iter().map(|(n, _)| *n).collect();
     write(staged.join(BLOB_COUNT), &(names.len() as u32).to_le_bytes())?;
     write(staged.join(MANIFEST), &manifest(name, display, &names))?;
-    std::fs::rename(&staged, dir.join(format!("v{number}")))?;
-    Ok(())
+    let committed = dir.join(format!("v{number}"));
+    patiently("the commit", &staged, || std::fs::rename(&staged, &committed))
 }
 
 // As with a new blob, flush an independent copy before committing it: the
@@ -1063,7 +1111,7 @@ fn delete(root: &Path, name: &str) -> HRESULT {
     }
     let gone = dir.with_extension("gone");
     let _ = std::fs::remove_dir_all(&gone);
-    if let Err(e) = std::fs::rename(&dir, &gone) {
+    if let Err(e) = patiently("the delete", &dir, || std::fs::rename(&dir, &gone)) {
         return io_error!("delete_container", e);
     }
     let _ = std::fs::remove_dir_all(&gone);
@@ -1716,4 +1764,75 @@ fn the_blob_count_keeps_old_and_empty_saves_readable() {
         assert!(dir.join("v1").is_dir());
     }
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// larp-winner 1.6.3: a save survives a file another program has open.
+#[cfg(all(test, windows))]
+mod busy_tests {
+    use std::os::windows::fs::OpenOptionsExt as _;
+
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("larp-saves-busy-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Another program reading a blob, as a scanner does: every sharing allowed.
+    fn scanner(path: &Path) -> std::fs::File {
+        std::fs::OpenOptions::new().read(true).share_mode(7).open(path).unwrap()
+    }
+
+    #[test]
+    fn a_rename_waits_for_a_program_reading_the_new_files() {
+        let dir = scratch("commit-waits");
+        let staged = dir.join("v1.new");
+        std::fs::create_dir_all(&staged).unwrap();
+        std::fs::write(staged.join("0"), b"blob").unwrap();
+        let held = scanner(&staged.join("0"));
+        let refused = std::fs::rename(&staged, dir.join("v1")).unwrap_err();
+        assert!(busy(&refused), "{refused:?}");
+        let closer = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            drop(held);
+        });
+        patiently("the commit", &staged, || std::fs::rename(&staged, dir.join("v1"))).unwrap();
+        closer.join().unwrap();
+        assert!(dir.join("v1").join("0").is_file() && !staged.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_file_that_stays_open_still_fails_after_the_waits() {
+        let dir = scratch("commit-fails");
+        let staged = dir.join("v1.new");
+        std::fs::create_dir_all(&staged).unwrap();
+        std::fs::write(staged.join("0"), b"blob").unwrap();
+        let held = scanner(&staged.join("0"));
+        let started = std::time::Instant::now();
+        let e = patiently("the commit", &staged, || std::fs::rename(&staged, dir.join("v1"))).unwrap_err();
+        assert!(busy(&e), "{e:?}");
+        let waited = started.elapsed();
+        assert!(
+            waited >= std::time::Duration::from_millis(300) && waited < std::time::Duration::from_secs(3),
+            "{waited:?}"
+        );
+        drop(held);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn other_errors_are_not_retried() {
+        let dir = scratch("not-busy");
+        let mut tries = 0;
+        let e = patiently("the commit", &dir, || {
+            tries += 1;
+            std::fs::rename(dir.join("missing"), dir.join("v1"))
+        });
+        assert_eq!(e.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(tries, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
