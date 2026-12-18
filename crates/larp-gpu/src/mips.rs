@@ -2860,8 +2860,20 @@ impl Store {
         dropped
     }
 
+    /// Size-aware: among the [`DROP_WINDOW`] least recently kept, the
+    /// largest leaves (the older on a tie), so the bytes a trim asks for
+    /// come with fewer drops and less re-streaming.
+    /// (spoffer/larp-gtx-edition 532e2348.)
     fn drop_oldest(&mut self, frame: u64) -> Option<u64> {
-        let (_, name) = self.kept.pop_first()?;
+        let since = self
+            .kept
+            .iter()
+            .take(DROP_WINDOW)
+            .max_by_key(|&(&since, name)| {
+                (self.by_name.get(name).map_or(0, |s| s.bytes), std::cmp::Reverse(since))
+            })
+            .map(|(&since, _)| since)?;
+        let name = self.kept.remove(&since)?;
         self.drop_named(frame, name)
     }
 
@@ -2879,6 +2891,10 @@ impl Store {
         Some(s.bytes)
     }
 }
+
+/// How many of the least recently kept textures [`Store::drop_oldest`]
+/// looks at to pick the largest.
+const DROP_WINDOW: usize = 32;
 
 /// An explicit launch limit takes precedence over the target-based ceiling.
 fn kept_limit(target: u64, cap: Option<u64>) -> u64 {
