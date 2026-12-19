@@ -2163,6 +2163,23 @@ fn let_go_idle_from<T>(
     let_go_idle_with(loose, carded, sample, |_, _| true, idle, retire);
 }
 
+/// Whether a cutscene is streaming (or just cut shots) and whether the
+/// camera just cut, for the idle sweep's window ([`crate::host::shadow_idle_ms`]).
+/// Tests of the sweep run beside `crate::cutscene`'s, which stamp the
+/// process-wide cut times, so there the sweep sees no cutscene.
+#[cfg(not(test))]
+fn cut_state() -> (bool, bool) {
+    let now = crate::host::now_ms();
+    (
+        crate::cutscene::prestream_active() || crate::cutscene::recent_shot_cut(now),
+        crate::cutscene::recent_camera_cut(now),
+    )
+}
+#[cfg(test)]
+fn cut_state() -> (bool, bool) {
+    (false, false)
+}
+
 fn let_go_idle_with<T>(
     loose: &RwLock<BTreeMap<(u64, u64), Arc<T>>>,
     carded: &Mutex<Vec<std::sync::Weak<T>>>,
@@ -2178,12 +2195,8 @@ fn let_go_idle_with<T>(
     if !have_windows {
         return;
     }
-    let now = crate::host::now_ms();
-    let idle_ms = crate::host::shadow_idle_ms(
-        available,
-        crate::cutscene::prestream_active() || crate::cutscene::recent_shot_cut(now),
-        crate::cutscene::recent_camera_cut(now),
-    );
+    let (cutscene, recent_cut) = cut_state();
+    let idle_ms = crate::host::shadow_idle_ms(available, cutscene, recent_cut);
     // Pre-filter under the shared read lock so active sweeps never stall
     // recording threads on `LOOSE.write()` when zero windows are eligible,
     // and only candidate keys are re-verified under the exclusive write lock.
