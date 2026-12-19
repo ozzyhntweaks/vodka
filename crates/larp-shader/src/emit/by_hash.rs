@@ -721,6 +721,10 @@ pub(super) struct Lowering {
     pub submerged_volume_columns: bool,
     /// Table view containing a scalar unsigned UAV: user-data index and table dword.
     pub uint_buffer: Option<(u8, u32)>,
+    /// Table view of a constant-cost local shadow final atlas (Atlas B) whose
+    /// console 6+2 `sqrt(v)` byte stores are repacked to linear visibility
+    /// (`(round(63 * v) << 2) | class`): user-data index and table dword.
+    pub linear_shadow_atlas_b: Option<(u8, u32)>,
 }
 
 /// The lowering details of the program in `c`.
@@ -747,6 +751,13 @@ fn lowering_of(h: u64) -> Lowering {
         rounded_points: ROUNDED_POINT_SAMPLES.contains(&h) && rounded_point_samples_on(),
         submerged_volume_columns: h == SUBMERGED_VOLUME_COLUMNS && submerged_volume_columns_on(),
         uint_buffer: classifier_flags(h, classifier_uint()),
+        // CS_TraceShadowRays_ScreenSpaceOnly{FullRes,Checkerboard} write Atlas A
+        // (+0x140, dword 80) and final Atlas B (+0x160, dword 88) directly while
+        // bypassing the PoissonDisc denoisers. Repack Atlas B to linear visibility
+        // so TL_PS_* (which reads byte / 255) and next-frame history reads match
+        // the 7 HLSL replacements (larpcity/larp #2806, #3854).
+        linear_shadow_atlas_b: matches!(h, 0xeb9a_057a_81d1_8c42 | 0xe6ac_855a_4cdd_b16d)
+            .then_some((5, 88)),
     }
 }
 
@@ -805,6 +816,7 @@ thread_local! {
             rounded_points: false,
             submerged_volume_columns: false,
             uint_buffer: None,
+            linear_shadow_atlas_b: None,
         }) };
 }
 
@@ -1002,7 +1014,7 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         let Lowering {
             alike, halves, batch, counted, chosen_samplers, own_barriers, ordered_views, exchanged_adds,
             bounded_scalar_reads, cube_array_sample, local_wave_body, rounded_points,
-            submerged_volume_columns, uint_buffer,
+            submerged_volume_columns, uint_buffer, linear_shadow_atlas_b,
         } = l;
         f.u64(4);
         for on in [alike, halves, batch, counted, chosen_samplers] {
@@ -1041,6 +1053,12 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         }
         if submerged_volume_columns {
             f.u64(16);
+        }
+        // Likewise only when set (larpcity/larp #3854; its own marker, 9 is taken above).
+        if let Some((user_data, dword)) = linear_shadow_atlas_b {
+            f.u64(10);
+            f.u64(u64::from(user_data));
+            f.u32(dword);
         }
         any = true;
     }
@@ -1329,6 +1347,21 @@ mod loops_open_tests {
         }
         assert!(!lowering_of(0xfd67_a8f1_ed9d_bd53).bounded_scalar_reads);
         assert_eq!(BOUNDED_SCALAR_READS.len(), 2);
+    }
+
+    /// Only the two screen-space local-shadow writers repack the final atlas (larpcity/larp
+    /// #3854), at table 5 dword 88 (Atlas B, +0x160); Atlas A (dword 80) is never named and
+    /// neighbouring hashes switch nothing on.
+    #[test]
+    fn linear_shadow_atlas_b_names_the_two_screenspace_writers_only() {
+        for h in [0xeb9a_057a_81d1_8c42, 0xe6ac_855a_4cdd_b16d] {
+            let l = lowering_of(h);
+            assert_eq!(l.linear_shadow_atlas_b, Some((5, 88)), "{h:016x}");
+            assert_eq!(Lowering { linear_shadow_atlas_b: None, ..l }, Lowering::default(), "{h:016x}");
+        }
+        for h in [0xeb9a_057a_81d1_8c43, 0xe6ac_855a_4cdd_b16c, 0x2620_6188_6907_2a85, 0, u64::MAX] {
+            assert_eq!(lowering_of(h).linear_shadow_atlas_b, None, "{h:016x}");
+        }
     }
 }
 
